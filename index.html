@@ -17,8 +17,8 @@
   header h1 { margin:0 4px 0 0; font-size:22px; }
   header select, header button { font-size:18px; padding:6px 10px; border-radius:10px; border:2px solid #ccc; background:#fff; cursor:pointer; }
   header button#play { background:var(--good); color:#fff; border-color:var(--good); font-weight:bold; }
-  .stat { background:var(--card); padding:6px 12px; border-radius:10px; font-weight:bold; }
-  #typed { color:#666; }
+  .stat { background:var(--card); padding:6px 9px; border-radius:10px; font-weight:bold; }
+  #typed { position:absolute; top:10px; left:16px; font-size:20px; font-weight:bold; color:#555; pointer-events:none; }
   .card { background:var(--card); border-radius:18px; box-shadow:0 2px 8px #0001; }
   #staffWrap { grid-area:staff; position:relative; min-height:0; }
   #staff { width:100%; height:100%; display:block; }
@@ -105,14 +105,14 @@
   <h1>🎵 Musinator</h1>
   <select id="mode" autocomplete="off"><option value="notes">Treble clef 🎻</option><option value="bass">Bass clef 🎹</option><option value="rhythm">Counting beats</option></select>
   <select id="level" autocomplete="off"></select>
-  <input id="player" list="players" placeholder="Your name" size="9" autocomplete="off" style="font-size:18px;padding:6px 10px;border-radius:10px;border:2px solid #ccc">
+  <input id="player" list="players" placeholder="Your name" size="7" autocomplete="off" style="font-size:18px;padding:6px 10px;border-radius:10px;border:2px solid #ccc">
   <datalist id="players"></datalist>
   <label><input type="checkbox" id="hints" checked autocomplete="off"> Hints</label>
   <button id="play">▶ Start</button>
   <span class="stat">⭐ <span id="score">0</span></span>
   <span class="stat">🔥 <span id="streak">0</span></span>
+  <span class="stat" title="Notes cleared this level">🎯 <span id="goal">0</span></span>
   <span class="stat" title="Best score">🏆 <span id="best">0</span></span>
-  <span id="typed"></span>
 </header>
 
 <div id="staffWrap" class="card">
@@ -130,6 +130,7 @@
     </g>
     <g id="items"></g>
   </svg>
+  <div id="typed"></div>
   <div id="banner"></div>
 </div>
 
@@ -314,6 +315,7 @@ const buzz = () => beep(110, 0.15, 'square', 0.08);
 // ---------- game ----------
 let mode = 'notes', level = 0, score = 0, streak = 0, hitsInLevel = 0;
 let items = [], running = false, last = 0, spawnIn = 0, pending = null, lastPick = null;
+let levelDone = false;   // goal reached: no new notes, finish the ones on screen, then level up
 const HITS_PER_LEVEL = 10;
 
 const beatsPerBar = () => (mode === 'rhythm' && RHYTHM_LEVELS[level].time) || 4;
@@ -334,7 +336,7 @@ function fillLevelSelect() {
 
 function reset() {
   items.forEach(it => it.g.remove()); items = [];
-  pending = null; spawnIn = 0; hitsInLevel = 0;
+  pending = null; spawnIn = 0; hitsInLevel = 0; levelDone = false;
   document.body.classList.toggle('rhythm', mode === 'rhythm');
   document.body.classList.toggle('bass', mode === 'bass');
   bottom = mode === 'bass' ? 18 : 30;
@@ -373,17 +375,18 @@ function removeFirst(cls, delay) {
   setTimeout(() => it.g.remove(), delay);
   pending = null;
   updateTarget();
+  if (levelDone && !items.length) setTimeout(levelUp, delay);
   return it;
 }
 
 function correct() {
   const it = items[0];
   score += 10; streak++; hitsInLevel++;
+  if (hitsInLevel >= HITS_PER_LEVEL && level < LEVELS[mode].length - 1) levelDone = true;
   if (it.note) { toneMidi(it.note.midi); showOnInstruments(it.note, 'good'); setTimeout(updateTarget, 400); }
   else beep(660, 0.15);
   $('typed').textContent = '✅ ' + it.label;
   removeFirst('hit', 400);
-  if (hitsInLevel >= HITS_PER_LEVEL && level < LEVELS[mode].length - 1) levelUp();
   updateStats();
 }
 
@@ -406,12 +409,14 @@ function miss() {
 }
 
 function levelUp() {
-  level++; hitsInLevel = 0; $('level').value = level;
+  if (!levelDone || items.length) return;   // mode/level changed meanwhile
+  level++; hitsInLevel = 0; levelDone = false; $('level').value = level;
   rec().level = Math.max(rec().level, level); save();
   $('timeTop').textContent = beatsPerBar();
   const l = LEVELS[mode][level];
   const added = mode !== 'rhythm' ? l.add.split(' ').map(pretty).join('  ') : l.title;
-  banner(`<h2>🎉 Level ${level + 1}!</h2>New: <b>${added}</b>`, 2200);
+  updateStats();
+  setRunning(false, `<h2>🎉 Level ${level + 1}!</h2>New: <b>${added}</b><br><br>Press <b>Start</b> (or space) when you're ready`);
 }
 
 function updateTarget() {
@@ -424,6 +429,7 @@ function updateStats() {
   const r = rec();
   if (score > r.best) { r.best = score; save(); }
   $('score').textContent = score; $('streak').textContent = streak; $('best').textContent = r.best;
+  $('goal').textContent = level < LEVELS[mode].length - 1 ? `${Math.min(hitsInLevel, HITS_PER_LEVEL)}/${HITS_PER_LEVEL}` : hitsInLevel;
 }
 
 // ---------- saved scores: { name: { mode: { best, level } } } in this browser ----------
@@ -443,7 +449,7 @@ function startFresh() {   // new player or mode: score back to 0, continue at th
 function loop(t) {
   if (!running) return;
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
-  if ((spawnIn -= dt) <= 0) { spawn(); spawnIn = spawnEvery(); }
+  if (!levelDone && (spawnIn -= dt) <= 0) { spawn(); spawnIn = spawnEvery(); }
   for (const it of items) { it.x += speed() * dt; it.g.setAttribute('transform', `translate(${it.x} 0)`); }
   if (items[0] && items[0].x >= FINISH_X) miss();
   requestAnimationFrame(loop);
@@ -456,14 +462,14 @@ function banner(html, ms) {
   if (ms) bannerTimer = setTimeout(() => $('banner').classList.add('hidden'), ms);
 }
 
-function setRunning(on) {
+function setRunning(on, message) {
   running = on;
   $('play').textContent = on ? '⏸ Pause' : '▶ Start';
   if (on) {
     audio ??= new AudioContext();
     $('banner').classList.add('hidden');
     last = performance.now(); requestAnimationFrame(loop);
-  } else banner('<h2>Paused</h2>Press Start to keep going', 0);
+  } else banner(message || '<h2>Paused</h2>Press Start to keep going', 0);
 }
 
 // ---------- input ----------

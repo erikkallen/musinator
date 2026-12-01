@@ -21,7 +21,7 @@ Notes slide across the staff from left to right. Name each one before it reaches
 | 😬 Note reaches the red line | −5, and its name is shown |
 | ❌ Wrong answer | no points lost, but your 🔥 streak starts over |
 
-Get **10 right** to go up a level. Notes move a little faster on each level.
+Get **10 right** to finish a level. The 🎯 counter shows how far you are. After the 10th, no new notes appear: clear the ones still on the staff, and then the next level waits until you press **Start**. Notes move a little faster on each level.
 
 ## Modes
 

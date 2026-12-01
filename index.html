@@ -61,15 +61,13 @@
 
   /* phones and small tablets */
   @media (max-width:800px) {
-    body { padding:6px; gap:6px; grid-template-columns:1fr; grid-template-rows:auto 1fr auto auto;
-           grid-template-areas:"top" "staff" "violin" "bottom"; }
+    body { padding:6px; gap:6px; grid-template-columns:1fr; grid-template-rows:auto 1fr auto;
+           grid-template-areas:"top" "staff" "bottom"; }
     header { gap:6px; font-size:15px; }
     header h1 { display:none; }
     header select, header button, #player { font-size:15px !important; padding:4px 6px !important; }
     .stat { padding:4px 8px; }
-    #violin { padding:4px; }
-    #violin svg { display:none; }               /* ponytail: caption only; the drawing needs a tall column */
-    #violinCaption { min-height:1.3em; }
+    #violin { display:none; }
     #piano { height:90px; }
     #banner { font-size:15px; padding:10px; }
     #banner h2 { font-size:28px; }

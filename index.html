@@ -8,7 +8,7 @@
   :root { --bg:#fdf6e3; --ink:#2b2b2b; --good:#2a9d8f; --bad:#e63946; --hint:#f4a261; --card:#fff; }
   * { box-sizing:border-box; }
   body {
-    margin:0; height:100vh; padding:12px; gap:12px;
+    margin:0; height:100vh; height:100dvh; padding:12px; gap:12px;
     font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink);
     display:grid; grid-template-columns:1fr 210px; grid-template-rows:auto 1fr auto;
     grid-template-areas:"top violin" "staff violin" "bottom violin";
@@ -53,6 +53,46 @@
   .item.hit * { fill:inherit; stroke:inherit; }
   .item.miss * { fill:var(--bad); stroke:var(--bad); }
   .item.shake { animation:shake .3s; }
+  /* letter buttons for touch screens (no keyboard) */
+  #noteButtons { display:none; gap:6px; justify-content:center; padding:6px 0; flex-wrap:wrap; }
+  #noteButtons button { font-size:24px; font-weight:bold; min-width:48px; height:52px; border-radius:12px; border:3px solid #ccc; background:#fff; }
+  button, #piano { touch-action:manipulation; }
+  @media (pointer:coarse) { body:not(.rhythm) #noteButtons { display:flex; } }
+
+  /* phones and small tablets */
+  @media (max-width:800px) {
+    body { padding:6px; gap:6px; grid-template-columns:1fr; grid-template-rows:auto 1fr auto auto;
+           grid-template-areas:"top" "staff" "violin" "bottom"; }
+    header { gap:6px; font-size:15px; }
+    header h1 { display:none; }
+    header select, header button, #player { font-size:15px !important; padding:4px 6px !important; }
+    .stat { padding:4px 8px; }
+    #violin { padding:4px; }
+    #violin svg { display:none; }               /* ponytail: caption only; the drawing needs a tall column */
+    #violinCaption { min-height:1.3em; }
+    #piano { height:90px; }
+    #banner { font-size:15px; padding:10px; }
+    #banner h2 { font-size:28px; }
+    #beats button { width:60px; height:56px; font-size:24px; }
+    #noteButtons { flex-wrap:nowrap; gap:4px; }
+    #noteButtons button { min-width:0; flex:1; max-width:60px; font-size:20px; }
+    .white { font-size:10px; }
+  }
+  /* phone held sideways: little height, so shrink everything around the staff */
+  @media (max-height:500px) {
+    body { padding:6px; gap:6px; grid-template-columns:1fr 110px; }
+    header { gap:6px; font-size:14px; }
+    header h1 { display:none; }
+    header select, header button, #player { font-size:14px !important; padding:3px 6px !important; }
+    .stat { padding:3px 8px; }
+    #violinCaption { font-size:12px; }
+    #piano { height:64px; }
+    #noteButtons { padding:4px 0; }
+    #noteButtons button { height:40px; font-size:18px; }
+    .white { font-size:10px; padding-bottom:2px; }
+    #beats { padding:4px; }
+    #beats button { height:44px; }
+  }
   @keyframes shake { 25%{translate:0 -6px} 75%{translate:0 6px} }
 
   #banner { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
@@ -81,7 +121,7 @@
   <svg id="staff" viewBox="0 0 1000 260" preserveAspectRatio="xMidYMid meet">
     <g id="lines"></g>
     <text id="clef" x="18" y="196" font-size="150" font-family="'Noto Music','Bravura','Segoe UI Symbol','Apple Symbols',serif">𝄞</text>
-    <line x1="940" y1="70" x2="940" y2="230" stroke="var(--bad)" stroke-width="3" stroke-dasharray="8 6"/>
+    <line id="finish" x1="940" y1="70" x2="940" y2="230" stroke="var(--bad)" stroke-width="3" stroke-dasharray="8 6"/>
     <g id="timeSig" font-size="46" font-weight="bold" font-family="Georgia,serif" text-anchor="middle" dominant-baseline="central">
       <text id="timeTop" x="140" y="110">4</text><text x="140" y="150">4</text>
     </g>
@@ -112,6 +152,11 @@
 </div>
 
 <div id="bottom">
+  <div id="noteButtons">
+    <button data-k="a">A</button><button data-k="b">B</button><button data-k="c">C</button><button data-k="d">D</button>
+    <button data-k="e">E</button><button data-k="f">F</button><button data-k="g">G</button>
+    <button data-k="#">♯</button><button data-k="flat">♭</button>
+  </div>
   <div id="piano"></div>
   <div id="beats">
     <button data-v="4">4</button><button data-v="3">3</button><button data-v="2">2</button>
@@ -166,7 +211,16 @@ const beatLabel = a => a === 'h' ? '½ beat' : a + (a === '1' ? ' beat' : ' beat
 const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
 let bottom = 30;                                     // step of the bottom staff line: E4 (treble) or G2 (bass)
 const Y = step => 170 - (step - bottom) * 10;        // bottom line at y=170
-const START_X = 120, FINISH_X = 940;
+const START_X = 120;
+let FINISH_X = 940;
+// Narrow screens get a shorter staff so the notes stay big enough to read.
+const narrow = matchMedia('(max-width: 700px)');
+function fitStaff() {
+  FINISH_X = narrow.matches ? 480 : 940;
+  $('staff').setAttribute('viewBox', `0 20 ${FINISH_X + 60} 230`);   // trim empty space above/below
+  $('finish').setAttribute('x1', FINISH_X); $('finish').setAttribute('x2', FINISH_X);
+}
+narrow.onchange = fitStaff; fitStaff();
 $('lines').innerHTML = [0,1,2,3,4].map(i => `<line x1="10" x2="990" y1="${170 - i*20}" y2="${170 - i*20}" stroke="#333" stroke-width="2"/>`).join('');
 
 function head(y, filled, rx = 11) {
@@ -267,7 +321,7 @@ function pool() {
   const bar = beatsPerBar();   // a whole rest always fills the whole bar; drop notes longer than a bar
   return all.map(([a, g]) => [g === 'wholeRest' ? String(bar) : a, g]).filter(([a]) => beats(a) <= bar);
 }
-const speed = () => 45 + level * (mode !== 'rhythm' ? 10 : 15);          // px per second
+const speed = () => (45 + level * (mode !== 'rhythm' ? 10 : 15)) * (FINISH_X - START_X) / 820;   // same crossing time on any staff width
 const spawnEvery = () => Math.max(1.3, 3.2 - level * 0.3);             // seconds
 
 function fillLevelSelect() {
@@ -424,12 +478,16 @@ function answerBeat(v) {
 addEventListener('keydown', e => {
   if (e.target.id === 'player') return;   // typing a name, not playing
   if (e.key === ' ' || e.key === 'Enter') { if (document.activeElement.tagName !== 'BUTTON') setRunning(!running); return; }
+  handleKey(e.key.toLowerCase());
+});
+$('noteButtons').onclick = e => e.target.dataset.k && handleKey(e.target.dataset.k);
+
+function handleKey(k) {
   if (!running || !items[0]) return;
-  const k = e.key.toLowerCase();
   if (mode === 'rhythm') { const v = {'1':'1','2':'2','3':'3','4':'4','h':'h','5':'h'}[k]; if (v) answerBeat(v); return; }
   const n = items[0].note;
   if (pending) {   // waiting for ♯ / ♭ after the letter
-    const acc = (k === '#' || k === 's') ? '#' : k === 'b' ? 'b' : null;
+    const acc = (k === '#' || k === 's') ? '#' : (k === 'b' || k === 'flat') ? 'b' : null;
     if (acc) { const typed = pending + pretty(acc); pending = null; return acc === n.acc ? correct() : wrong(typed); }
     pending = null;  // a new letter: start over
   }
@@ -439,7 +497,7 @@ addEventListener('keydown', e => {
   if (!n.acc) return correct();
   pending = L;
   $('typed').textContent = `${L}… now ♯ (# or s) or ♭ (b)?`;
-});
+}
 
 $('beats').onclick = e => e.target.dataset.v && answerBeat(e.target.dataset.v);
 $('play').onclick = () => setRunning(!running);

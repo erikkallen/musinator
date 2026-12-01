@@ -12,6 +12,7 @@ Notes slide across the staff from left to right. Name each one before it reaches
 
 - Type the letter **A–G**. For a sharp or flat, type **#** (or **s**) or **b** after it. For example, F♯ is `f` `#` and B♭ is `b` `b`.
 - Or tap the right key on the piano.
+- On a phone or tablet, tap the big letter buttons (A–G, ♯, ♭). It works in portrait and landscape.
 - **Space** starts and pauses the game.
 
 | | Points |

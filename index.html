@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Musinator 🎻🎹</title>
+<style>
+  :root { --bg:#fdf6e3; --ink:#2b2b2b; --good:#2a9d8f; --bad:#e63946; --hint:#f4a261; --card:#fff; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; height:100vh; padding:12px; gap:12px;
+    font-family:system-ui,sans-serif; background:var(--bg); color:var(--ink);
+    display:grid; grid-template-columns:1fr 210px; grid-template-rows:auto 1fr auto;
+    grid-template-areas:"top violin" "staff violin" "bottom violin";
+  }
+  header { grid-area:top; display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:18px; }
+  header h1 { margin:0 4px 0 0; font-size:22px; }
+  header select, header button { font-size:18px; padding:6px 10px; border-radius:10px; border:2px solid #ccc; background:#fff; cursor:pointer; }
+  header button#play { background:var(--good); color:#fff; border-color:var(--good); font-weight:bold; }
+  .stat { background:var(--card); padding:6px 12px; border-radius:10px; font-weight:bold; }
+  #typed { color:#666; }
+  .card { background:var(--card); border-radius:18px; box-shadow:0 2px 8px #0001; }
+  #staffWrap { grid-area:staff; position:relative; min-height:0; }
+  #staff { width:100%; height:100%; display:block; }
+  #violin { grid-area:violin; display:flex; flex-direction:column; align-items:center; padding:8px; min-height:0; }
+  #violin svg { flex:1; min-height:0; width:100%; }
+  #violinCaption { font-weight:bold; text-align:center; min-height:2.6em; }
+  #bottom { grid-area:bottom; }
+
+  /* piano */
+  #piano { position:relative; height:150px; display:flex; user-select:none; }
+  .white { flex:1; border:1px solid #333; border-radius:0 0 8px 8px; background:#fff; cursor:pointer;
+           display:flex; align-items:flex-end; justify-content:center; padding-bottom:6px; font-weight:bold; color:#888; }
+  .white span { visibility:hidden; }
+  body.hints .white span, .white.mc span { visibility:visible; }
+  .black { position:absolute; top:0; height:60%; background:#222; border-radius:0 0 6px 6px; cursor:pointer; z-index:1; }
+  .white.hint, .black.hint { background:var(--hint); }
+  .white.good, .black.good { background:var(--good); }
+  .white.bad, .black.bad { background:var(--bad); }
+
+  /* rhythm buttons */
+  #beats { display:flex; gap:12px; justify-content:center; padding:12px; }
+  #beats button { font-size:28px; width:90px; height:70px; border-radius:14px; border:3px solid #ccc; background:#fff; cursor:pointer; }
+  body.rhythm #piano { display:none; }
+  body.rhythm, body.bass { grid-template-columns:1fr; grid-template-areas:"top" "staff" "bottom"; }
+  body.rhythm #violin, body.bass #violin { display:none; }
+  body:not(.rhythm) #beats, body:not(.rhythm) #timeSig { display:none; }
+
+  /* notes on the staff */
+  .item { transition:opacity .4s; }
+  .item.target .head { filter:drop-shadow(0 0 6px var(--hint)); }
+  .item.hit { opacity:0; fill:var(--good); stroke:var(--good); }
+  .item.hit * { fill:inherit; stroke:inherit; }
+  .item.miss * { fill:var(--bad); stroke:var(--bad); }
+  .item.shake { animation:shake .3s; }
+  @keyframes shake { 25%{translate:0 -6px} 75%{translate:0 6px} }
+
+  #banner { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+            background:#fffd; border-radius:18px; font-size:22px; text-align:center; padding:20px; }
+  #banner h2 { font-size:44px; margin:0 0 10px; }
+  #banner.hidden { display:none; }
+  kbd { background:#eee; border:1px solid #bbb; border-radius:4px; padding:1px 6px; }
+</style>
+</head>
+<body class="hints">
+<header>
+  <h1>🎵 Musinator</h1>
+  <select id="mode" autocomplete="off"><option value="notes">Treble clef 🎻</option><option value="bass">Bass clef 🎹</option><option value="rhythm">Counting beats</option></select>
+  <select id="level" autocomplete="off"></select>
+  <input id="player" list="players" placeholder="Your name" size="9" autocomplete="off" style="font-size:18px;padding:6px 10px;border-radius:10px;border:2px solid #ccc">
+  <datalist id="players"></datalist>
+  <label><input type="checkbox" id="hints" checked autocomplete="off"> Hints</label>
+  <button id="play">▶ Start</button>
+  <span class="stat">⭐ <span id="score">0</span></span>
+  <span class="stat">🔥 <span id="streak">0</span></span>
+  <span class="stat" title="Best score">🏆 <span id="best">0</span></span>
+  <span id="typed"></span>
+</header>
+
+<div id="staffWrap" class="card">
+  <svg id="staff" viewBox="0 0 1000 260" preserveAspectRatio="xMidYMid meet">
+    <g id="lines"></g>
+    <text id="clef" x="18" y="196" font-size="150" font-family="'Noto Music','Bravura','Segoe UI Symbol','Apple Symbols',serif">𝄞</text>
+    <line x1="940" y1="70" x2="940" y2="230" stroke="var(--bad)" stroke-width="3" stroke-dasharray="8 6"/>
+    <g id="timeSig" font-size="46" font-weight="bold" font-family="Georgia,serif" text-anchor="middle" dominant-baseline="central">
+      <text id="timeTop" x="140" y="110">4</text><text x="140" y="150">4</text>
+    </g>
+    <g id="items"></g>
+  </svg>
+  <div id="banner"></div>
+</div>
+
+<div id="violin" class="card">
+  <svg viewBox="0 0 200 600" preserveAspectRatio="xMidYMid meet">
+    <circle cx="100" cy="22" r="16" fill="#8b4513"/>
+    <rect x="82" y="30" width="36" height="40" rx="6" fill="#8b4513"/>
+    <ellipse cx="100" cy="320" rx="72" ry="78" fill="#b5652b"/>
+    <ellipse cx="100" cy="480" rx="88" ry="95" fill="#b5652b"/>
+    <rect x="50" y="360" width="100" height="70" fill="#b5652b"/>
+    <rect x="68" y="66" width="64" height="330" rx="6" fill="#222"/>
+    <!-- beginner finger tapes: 1st, high 2nd, 3rd finger -->
+    <g stroke="#fff6" stroke-width="3"><line x1="68" x2="132" y1="106" y2="106"/><line x1="68" x2="132" y1="142" y2="142"/><line x1="68" x2="132" y1="160" y2="160"/></g>
+    <rect x="66" y="470" width="68" height="8" fill="#e9d8a6"/>
+    <g id="strings" stroke="#ddd" stroke-width="2"></g>
+    <g id="stringNames" font-size="16" font-weight="bold" text-anchor="middle" fill="#222"></g>
+    <g id="finger" visibility="hidden">
+      <circle r="11" stroke="#fff" stroke-width="2"/>
+      <text text-anchor="middle" dy="5" font-size="14" font-weight="bold" fill="#fff"></text>
+    </g>
+  </svg>
+  <div id="violinCaption"></div>
+</div>
+
+<div id="bottom">
+  <div id="piano"></div>
+  <div id="beats">
+    <button data-v="4">4</button><button data-v="3">3</button><button data-v="2">2</button>
+    <button data-v="1">1</button><button data-v="h">½</button>
+  </div>
+</div>
+
+<script>
+// ---------- music helpers ----------
+const LETTERS = 'CDEFGAB', BASE = {C:0, D:2, E:4, F:5, G:7, A:9, B:11};
+const pretty = s => s.replace('#', '♯').replace('b', '♭');
+function parse(s) {
+  const [, letter, acc, oct] = s.match(/^([A-G])([#b]?)(\d)$/);
+  return { name: letter + acc, letter, acc, oct: +oct,
+           midi: BASE[letter] + (acc === '#' ? 1 : acc === 'b' ? -1 : 0) + (+oct + 1) * 12,
+           step: +oct * 7 + LETTERS.indexOf(letter) };   // diatonic position for the staff
+}
+
+// Each level ADDS these notes (violin first position, open strings first).
+const NOTE_LEVELS = [
+  { add: 'G3 D4 A4 E5',          title: 'Open strings' },
+  { add: 'A3 B3 E4 B4',          title: '1st & 2nd fingers' },
+  { add: 'C4 F4 G4 C5 D5',       title: 'More fingers' },
+  { add: 'F5 G5 A5 B5',          title: 'Up high' },
+  { add: 'F#4 C#5 F#5 C#4 G#4',  title: 'Sharps ♯' },
+  { add: 'Bb3 Eb4 Bb4 Eb5 Ab4',  title: 'Flats ♭' },
+  { add: 'G#3 D#4 A#4 Db5 Gb4 F#3', title: 'All of them, faster!' },
+];
+// Rhythm levels: [answer, glyph]. answer 'h' = half a beat.
+const RHYTHM_LEVELS = [
+  { add: [['4','whole'], ['2','half'], ['1','quarter']], title: 'Notes' },
+  { add: [['4','wholeRest'], ['2','halfRest'], ['1','quarterRest']], title: 'Rests' },
+  { add: [['3','dottedHalf'], ['h','eighth'], ['h','eighthRest']], title: 'Dots & eighths' },
+  { add: [], time: 3, title: '3/4 time (whole rest = full bar!)' },
+  { add: [], time: 2, title: '2/4 time' },
+];
+// Piano left hand, starting from C position.
+const BASS_LEVELS = [
+  { add: 'C3 E3 G3',           title: 'C position: C E G' },
+  { add: 'D3 F3',              title: 'C position: all five' },
+  { add: 'A3 B3 C4',           title: 'Up to middle C' },
+  { add: 'G2 A2 B2',           title: 'Down low' },
+  { add: 'E2 F2 D4',           title: 'Ledger lines' },
+  { add: 'F#2 C#3 F#3 G#2',    title: 'Sharps ♯' },
+  { add: 'Bb2 Eb3 Bb3 Ab2',    title: 'Flats ♭' },
+  { add: 'D#3 A#2 Db3 Gb3 C#4', title: 'All of them, faster!' },
+];
+const LEVELS = { notes: NOTE_LEVELS, bass: BASS_LEVELS, rhythm: RHYTHM_LEVELS };
+const beatLabel = a => a === 'h' ? '½ beat' : a + (a === '1' ? ' beat' : ' beats');
+
+// ---------- staff drawing ----------
+const $ = id => document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+let bottom = 30;                                     // step of the bottom staff line: E4 (treble) or G2 (bass)
+const Y = step => 170 - (step - bottom) * 10;        // bottom line at y=170
+const START_X = 120, FINISH_X = 940;
+$('lines').innerHTML = [0,1,2,3,4].map(i => `<line x1="10" x2="990" y1="${170 - i*20}" y2="${170 - i*20}" stroke="#333" stroke-width="2"/>`).join('');
+
+function head(y, filled, rx = 11) {
+  return `<ellipse class="head" cx="0" cy="${y}" rx="${rx}" ry="8" transform="rotate(-20 0 ${y})" fill="${filled ? '#222' : 'none'}" stroke="#222" stroke-width="3"/>`;
+}
+const stem = (y, up = true) => up ? `<line x1="10" x2="10" y1="${y}" y2="${y - 70}" stroke="#222" stroke-width="3"/>`
+                                  : `<line x1="-10" x2="-10" y1="${y}" y2="${y + 70}" stroke="#222" stroke-width="3"/>`;
+
+function noteSVG(n) {
+  const y = Y(n.step);
+  let s = '';
+  for (let l = bottom - 2; l >= n.step; l -= 2) s += `<line x1="-20" x2="20" y1="${Y(l)}" y2="${Y(l)}" stroke="#222" stroke-width="2"/>`;
+  for (let l = bottom + 10; l <= n.step; l += 2) s += `<line x1="-20" x2="20" y1="${Y(l)}" y2="${Y(l)}" stroke="#222" stroke-width="2"/>`;
+  if (n.acc) s += `<text x="-34" y="${y + 10}" font-size="32" fill="#222">${pretty(n.acc)}</text>`;
+  return s + head(y, true) + stem(y, n.step < bottom + 4);
+}
+
+const GLYPHS = {   // rhythm symbols, notes on A4 (y=140)
+  whole:       head(140, false, 13),
+  half:        head(140, false) + stem(140),
+  quarter:     head(140, true) + stem(140),
+  dottedHalf:  head(140, false) + stem(140) + `<circle cx="22" cy="135" r="4" fill="#222"/>`,
+  eighth:      head(140, true) + stem(140) + `<path d="M10 70 q4 22 20 32 q8 10 2 30" fill="none" stroke="#222" stroke-width="4"/>`,
+  wholeRest:   `<rect x="-14" y="110" width="28" height="11" fill="#222"/>`,
+  halfRest:    `<rect x="-14" y="119" width="28" height="11" fill="#222"/>`,
+  quarterRest: `<path d="M-4 96 L8 112 L-3 124 L8 138 Q-10 130 2 152" fill="none" stroke="#222" stroke-width="5" stroke-linejoin="round"/>`,
+  eighthRest:  `<circle cx="-5" cy="120" r="6" fill="#222"/><path d="M-6 122 Q3 128 9 115 L-2 152" fill="none" stroke="#222" stroke-width="3"/>`,
+};
+
+// ---------- violin ----------
+const STRINGS = [{name:'G', midi:55, x:76}, {name:'D', midi:62, x:92}, {name:'A', midi:69, x:108}, {name:'E', midi:76, x:124}];
+const FINGER = [0, 1, 1, 2, 2, 3, 3, 4];   // semitones above open string -> finger (1st position)
+$('strings').innerHTML = STRINGS.map(s => `<line x1="${s.x}" x2="${s.x}" y1="70" y2="560"/>`).join('');
+$('stringNames').innerHTML = STRINGS.map(s => `<text x="${s.x}" y="594">${s.name}</text>`).join('');
+
+function violinPos(n) {
+  const s = [...STRINGS].reverse().find(s => s.midi <= n.midi) || STRINGS[0];
+  const off = n.midi - s.midi;
+  return { s, off, finger: FINGER[Math.min(off, 7)] ?? 4 };
+}
+
+// ---------- piano ----------
+const PIANO_LO = 36, PIANO_HI = 84, isBlack = m => [1,3,6,8,10].includes(m % 12);
+const keyEls = {};
+const whites = [...Array(PIANO_HI - PIANO_LO + 1).keys()].map(i => i + PIANO_LO).filter(m => !isBlack(m));
+for (let m = PIANO_LO, w = 0; m <= PIANO_HI; m++) {
+  const el = document.createElement('div');
+  if (isBlack(m)) {
+    el.className = 'black';
+    el.style.left = `calc(${w / whites.length * 100}% - ${50 / whites.length * 0.6}%)`;
+    el.style.width = `${100 / whites.length * 0.6}%`;
+  } else {
+    el.className = 'white' + (m === 60 ? ' mc' : '');
+    el.innerHTML = `<span>${LETTERS[[0,2,4,5,7,9,11].indexOf(m % 12)]}${m === 60 ? '<sub>4</sub>' : ''}</span>`;
+    w++;
+  }
+  el.onpointerdown = () => answerMidi(m);
+  keyEls[m] = el;
+  $('piano').append(el);
+}
+
+function showOnInstruments(n, cls) {
+  document.querySelectorAll('#piano .hint,#piano .good,#piano .bad').forEach(k => k.classList.remove('hint', 'good', 'bad'));
+  const f = $('finger');
+  if (!n) { f.setAttribute('visibility', 'hidden'); $('violinCaption').textContent = ''; return; }
+  keyEls[n.midi]?.classList.add(cls);
+  const { s, off, finger } = violinPos(n);
+  f.setAttribute('visibility', 'visible');
+  f.setAttribute('transform', `translate(${s.x} ${70 + off * 18})`);
+  f.querySelector('circle').setAttribute('fill', `var(--${cls})`);
+  f.querySelector('text').textContent = finger;
+  $('violinCaption').textContent = `${s.name} string, ${finger ? 'finger ' + finger : 'open'}`;
+}
+
+// ---------- sound ----------
+let audio;
+function beep(freq, dur = 0.35, type = 'triangle', vol = 0.25) {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
+}
+const toneMidi = m => beep(440 * 2 ** ((m - 69) / 12));
+const buzz = () => beep(110, 0.15, 'square', 0.08);
+
+// ---------- game ----------
+let mode = 'notes', level = 0, score = 0, streak = 0, hitsInLevel = 0;
+let items = [], running = false, last = 0, spawnIn = 0, pending = null, lastPick = null;
+const HITS_PER_LEVEL = 10;
+
+const beatsPerBar = () => (mode === 'rhythm' && RHYTHM_LEVELS[level].time) || 4;
+const beats = a => a === 'h' ? 0.5 : +a;
+function pool() {
+  const all = LEVELS[mode].slice(0, level + 1).flatMap(l => mode !== 'rhythm' ? l.add.split(' ') : l.add);
+  if (mode !== 'rhythm') return all;
+  const bar = beatsPerBar();   // a whole rest always fills the whole bar; drop notes longer than a bar
+  return all.map(([a, g]) => [g === 'wholeRest' ? String(bar) : a, g]).filter(([a]) => beats(a) <= bar);
+}
+const speed = () => 45 + level * (mode !== 'rhythm' ? 10 : 15);          // px per second
+const spawnEvery = () => Math.max(1.3, 3.2 - level * 0.3);             // seconds
+
+function fillLevelSelect() {
+  $('level').innerHTML = LEVELS[mode].map((l, i) => `<option value="${i}">Level ${i + 1}: ${l.title}</option>`).join('');
+  $('level').value = level;
+}
+
+function reset() {
+  items.forEach(it => it.g.remove()); items = [];
+  pending = null; spawnIn = 0; hitsInLevel = 0;
+  document.body.classList.toggle('rhythm', mode === 'rhythm');
+  document.body.classList.toggle('bass', mode === 'bass');
+  bottom = mode === 'bass' ? 18 : 30;
+  const bass = mode === 'bass';
+  $('clef').textContent = bass ? '𝄢' : '𝄞';
+  $('clef').setAttribute('y', bass ? 162 : 196);
+  $('clef').setAttribute('font-size', bass ? 80 : 150);
+  $('timeTop').textContent = beatsPerBar();
+  updateTarget(); updateStats();
+}
+
+function spawn() {
+  const p = pool();
+  let pick; do pick = p[Math.floor(Math.random() * p.length)]; while (p.length > 1 && String(pick) === String(lastPick));
+  lastPick = pick;
+  const g = document.createElementNS(NS, 'g');
+  g.classList.add('item');
+  let it;
+  if (mode !== 'rhythm') { const note = parse(pick); it = { g, note, label: pretty(note.name) }; g.innerHTML = noteSVG(note); }
+  else { it = { g, ans: pick[0], label: beatLabel(pick[0]) }; g.innerHTML = GLYPHS[pick[1]]; }
+  it.x = mode === 'rhythm' ? START_X + 90 : START_X;   // make room for the time signature
+  g.setAttribute('transform', `translate(${it.x} 0)`);
+  $('items').append(g);
+  items.push(it);
+  if (items.length === 1) updateTarget();
+}
+
+function reveal(it, cls) {
+  it.g.insertAdjacentHTML('beforeend', `<text y="42" text-anchor="middle" font-size="30" font-weight="bold" fill="var(--bad)">${it.label}</text>`);
+  it.g.classList.add(cls);
+}
+
+function removeFirst(cls, delay) {
+  const it = items.shift();
+  it.g.classList.remove('target');
+  it.g.classList.add(cls);
+  setTimeout(() => it.g.remove(), delay);
+  pending = null;
+  updateTarget();
+  return it;
+}
+
+function correct() {
+  const it = items[0];
+  score += 10; streak++; hitsInLevel++;
+  if (it.note) { toneMidi(it.note.midi); showOnInstruments(it.note, 'good'); setTimeout(updateTarget, 400); }
+  else beep(660, 0.15);
+  $('typed').textContent = '✅ ' + it.label;
+  removeFirst('hit', 400);
+  if (hitsInLevel >= HITS_PER_LEVEL && level < LEVELS[mode].length - 1) levelUp();
+  updateStats();
+}
+
+function wrong(typed) {
+  const it = items[0];
+  streak = 0; buzz();
+  it.g.classList.remove('shake'); void it.g.getBBox(); it.g.classList.add('shake');
+  $('typed').textContent = `❌ ${typed} — try again!`;
+  updateStats();
+}
+
+function miss() {
+  const it = items[0];
+  score = Math.max(0, score - 5); streak = 0; buzz();
+  reveal(it, 'miss');
+  $('typed').textContent = `😬 That was ${it.label}`;
+  if (it.note) { showOnInstruments(it.note, 'bad'); setTimeout(updateTarget, 1200); }
+  removeFirst('miss', 1200);
+  updateStats();
+}
+
+function levelUp() {
+  level++; hitsInLevel = 0; $('level').value = level;
+  rec().level = Math.max(rec().level, level); save();
+  $('timeTop').textContent = beatsPerBar();
+  const l = LEVELS[mode][level];
+  const added = mode !== 'rhythm' ? l.add.split(' ').map(pretty).join('  ') : l.title;
+  banner(`<h2>🎉 Level ${level + 1}!</h2>New: <b>${added}</b>`, 2200);
+}
+
+function updateTarget() {
+  items.forEach((it, i) => it.g.classList.toggle('target', i === 0));
+  const t = items[0];
+  showOnInstruments($('hints').checked && t?.note ? t.note : null, 'hint');
+}
+
+function updateStats() {
+  const r = rec();
+  if (score > r.best) { r.best = score; save(); }
+  $('score').textContent = score; $('streak').textContent = streak; $('best').textContent = r.best;
+}
+
+// ---------- saved scores: { name: { mode: { best, level } } } in this browser ----------
+const store = JSON.parse(localStorage.musinator || '{}');
+const playerName = () => $('player').value.trim() || 'Player';
+const rec = () => ((store[playerName()] ??= {})[mode] ??= { best: 0, level: 0 });
+function save() {
+  localStorage.musinator = JSON.stringify(store);
+  localStorage.musinatorPlayer = playerName();
+  $('players').innerHTML = Object.keys(store).filter(n => n !== 'Player').map(n => `<option value="${n.replace(/"/g, '&quot;')}">`).join('');
+}
+function startFresh() {   // new player or mode: score back to 0, continue at their highest level
+  score = 0; streak = 0; level = rec().level;
+  fillLevelSelect(); reset(); setRunning(false);
+}
+
+function loop(t) {
+  if (!running) return;
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  if ((spawnIn -= dt) <= 0) { spawn(); spawnIn = spawnEvery(); }
+  for (const it of items) { it.x += speed() * dt; it.g.setAttribute('transform', `translate(${it.x} 0)`); }
+  if (items[0] && items[0].x >= FINISH_X) miss();
+  requestAnimationFrame(loop);
+}
+
+let bannerTimer;
+function banner(html, ms) {
+  clearTimeout(bannerTimer);
+  $('banner').innerHTML = '<div>' + html + '</div>'; $('banner').classList.remove('hidden');
+  if (ms) bannerTimer = setTimeout(() => $('banner').classList.add('hidden'), ms);
+}
+
+function setRunning(on) {
+  running = on;
+  $('play').textContent = on ? '⏸ Pause' : '▶ Start';
+  if (on) {
+    audio ??= new AudioContext();
+    $('banner').classList.add('hidden');
+    last = performance.now(); requestAnimationFrame(loop);
+  } else banner('<h2>Paused</h2>Press Start to keep going', 0);
+}
+
+// ---------- input ----------
+function answerMidi(m) {
+  if (!running || mode === 'rhythm' || !items[0]) return;
+  pending = null;
+  m === items[0].note.midi ? correct() : wrong(pretty(Object.keys(BASE).find(k => BASE[k] === m % 12) ?? (Object.keys(BASE).find(k => BASE[k] === (m - 1) % 12) + '#')));
+}
+function answerBeat(v) {
+  if (!running || mode !== 'rhythm' || !items[0]) return;
+  v === items[0].ans ? correct() : wrong(beatLabel(v));
+}
+
+addEventListener('keydown', e => {
+  if (e.target.id === 'player') return;   // typing a name, not playing
+  if (e.key === ' ' || e.key === 'Enter') { if (document.activeElement.tagName !== 'BUTTON') setRunning(!running); return; }
+  if (!running || !items[0]) return;
+  const k = e.key.toLowerCase();
+  if (mode === 'rhythm') { const v = {'1':'1','2':'2','3':'3','4':'4','h':'h','5':'h'}[k]; if (v) answerBeat(v); return; }
+  const n = items[0].note;
+  if (pending) {   // waiting for ♯ / ♭ after the letter
+    const acc = (k === '#' || k === 's') ? '#' : k === 'b' ? 'b' : null;
+    if (acc) { const typed = pending + pretty(acc); pending = null; return acc === n.acc ? correct() : wrong(typed); }
+    pending = null;  // a new letter: start over
+  }
+  const L = k.toUpperCase();
+  if (!/^[A-G]$/.test(L)) return;
+  if (L !== n.letter) return wrong(L);
+  if (!n.acc) return correct();
+  pending = L;
+  $('typed').textContent = `${L}… now ♯ (# or s) or ♭ (b)?`;
+});
+
+$('beats').onclick = e => e.target.dataset.v && answerBeat(e.target.dataset.v);
+$('play').onclick = () => setRunning(!running);
+$('hints').onchange = () => { document.body.classList.toggle('hints', $('hints').checked); updateTarget(); };
+$('mode').onchange = () => { mode = $('mode').value; startFresh(); };
+$('player').onchange = () => { save(); startFresh(); };
+$('level').onchange = () => { level = +$('level').value; reset(); };
+addEventListener('blur', () => running && setRunning(false));
+
+$('player').value = localStorage.musinatorPlayer || '';
+save(); level = rec().level; fillLevelSelect(); reset();
+banner(`<h2>🎻 Musinator 🎹</h2>
+  Notes slide to the right. Type the note name before they reach the red line!<br>
+  <kbd>A</kbd>–<kbd>G</kbd> for notes, then <kbd>#</kbd> for sharp or <kbd>b</kbd> for flat. You can also tap the piano.<br>
+  Counting beats: press <kbd>1</kbd>–<kbd>4</kbd>, or <kbd>H</kbd> for ½.<br><br>
+  ✅ +10 points &nbsp; 😬 missed −5 &nbsp; ${HITS_PER_LEVEL} right = next level<br><br>
+  Press <b>Start</b> (or space)`, 0);
+</script>
+</body>
+</html>

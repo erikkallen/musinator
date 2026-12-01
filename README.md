@@ -48,6 +48,9 @@ For the left hand, starting from C position:
 7. Flats ♭
 8. All of them, faster
 
+### ✏️ Place it (treble or bass)
+The other way around: a note **name** slides by, and you put it on the staff. Tap the right line or space, or press and drag (a faded note shows where it will land) and let go. Any octave counts. Sharps and flats are drawn for you, so you only need to find the line or space. If the name reaches the red line, the right spot is shown in red. It uses the same levels as the treble and bass modes.
+
 ### 🥁 Counting beats
 Notes and rests slide by. Press **1–4** to say how many beats each one lasts, or **H** for ½ beat. There are on-screen buttons too.
 

@@ -57,7 +57,11 @@
   #noteButtons { display:none; gap:6px; justify-content:center; padding:6px 0; flex-wrap:wrap; }
   #noteButtons button { font-size:24px; font-weight:bold; min-width:48px; height:52px; border-radius:12px; border:3px solid #ccc; background:#fff; }
   button, #piano { touch-action:manipulation; }
-  @media (pointer:coarse) { body:not(.rhythm) #noteButtons { display:flex; } }
+  @media (pointer:coarse) { body:not(.rhythm):not(.place) #noteButtons { display:flex; } }
+  /* place-it mode: tap/drag on the staff */
+  body.place #staff { cursor:pointer; touch-action:none; }
+  #ghost { opacity:.45; pointer-events:none; }
+  .wrongGhost * { fill:var(--bad); stroke:var(--bad); }
 
   /* phones and small tablets */
   @media (max-width:800px) {
@@ -103,7 +107,7 @@
 <body class="hints">
 <header>
   <h1>🎵 Musinator</h1>
-  <select id="mode" autocomplete="off"><option value="notes">Treble clef 🎻</option><option value="bass">Bass clef 🎹</option><option value="rhythm">Counting beats</option></select>
+  <select id="mode" autocomplete="off"><option value="notes">🎻 Treble</option><option value="notes-place">✏️ Treble: place</option><option value="bass">🎹 Bass</option><option value="bass-place">✏️ Bass: place</option><option value="rhythm">🥁 Beats</option></select>
   <select id="level" autocomplete="off"></select>
   <input id="player" list="players" placeholder="Your name" size="7" autocomplete="off" style="font-size:18px;padding:6px 10px;border-radius:10px;border:2px solid #ccc">
   <datalist id="players"></datalist>
@@ -129,6 +133,7 @@
       <text id="timeTop" x="95" y="110">4</text><text x="95" y="150">4</text>
     </g>
     <g id="items"></g>
+    <g id="ghost"></g>
   </svg>
   <div id="typed"></div>
   <div id="banner"></div>
@@ -315,7 +320,7 @@ const buzz = () => beep(110, 0.15, 'square', 0.08);
 // ---------- game ----------
 let mode = 'notes', level = 0, score = 0, streak = 0, hitsInLevel = 0;
 let items = [], running = false, last = 0, spawnIn = 0, pending = null, lastPick = null;
-let levelDone = false;   // goal reached: no new notes, finish the ones on screen, then level up
+let levelDone = false, place = false;   // place: name given, put the note on the staff   // goal reached: no new notes, finish the ones on screen, then level up
 const HITS_PER_LEVEL = 10;
 
 const beatsPerBar = () => (mode === 'rhythm' && RHYTHM_LEVELS[level].time) || 4;
@@ -339,6 +344,8 @@ function reset() {
   pending = null; spawnIn = 0; hitsInLevel = 0; levelDone = false;
   document.body.classList.toggle('rhythm', mode === 'rhythm');
   document.body.classList.toggle('bass', mode === 'bass');
+  document.body.classList.toggle('place', place);
+  $('ghost').innerHTML = '';
   bottom = mode === 'bass' ? 18 : 30;
   const bass = mode === 'bass';
   $('gClef').setAttribute('display', bass ? 'none' : 'inline');
@@ -354,7 +361,8 @@ function spawn() {
   const g = document.createElementNS(NS, 'g');
   g.classList.add('item');
   let it;
-  if (mode !== 'rhythm') { const note = parse(pick); it = { g, note, label: pretty(note.name) }; g.innerHTML = noteSVG(note); }
+  if (place) { const note = parse(pick); it = { g, note, label: pretty(note.name) }; g.innerHTML = nameTagSVG(it.label); }
+  else if (mode !== 'rhythm') { const note = parse(pick); it = { g, note, label: pretty(note.name) }; g.innerHTML = noteSVG(note); }
   else { it = { g, ans: pick[0], label: beatLabel(pick[0]) }; g.innerHTML = GLYPHS[pick[1]]; }
   it.x = mode === 'rhythm' ? START_X + 30 : START_X;   // make room for the time signature
   g.setAttribute('transform', `translate(${it.x} 0)`);
@@ -364,13 +372,15 @@ function spawn() {
 }
 
 function reveal(it, cls) {
-  it.g.insertAdjacentHTML('beforeend', `<text y="42" text-anchor="middle" font-size="30" font-weight="bold" fill="var(--bad)">${it.label}</text>`);
+  if (place) it.g.insertAdjacentHTML('beforeend', noteSVG(it.note));   // show where it should have gone
+  else it.g.insertAdjacentHTML('beforeend', `<text y="42" text-anchor="middle" font-size="30" font-weight="bold" fill="var(--bad)">${it.label}</text>`);
   it.g.classList.add(cls);
 }
 
 function removeFirst(cls, delay) {
   const it = items.shift();
   it.g.classList.remove('target');
+  $('ghost').innerHTML = '';
   it.g.classList.add(cls);
   setTimeout(() => it.g.remove(), delay);
   pending = null;
@@ -435,7 +445,7 @@ function updateStats() {
 // ---------- saved scores: { name: { mode: { best, level } } } in this browser ----------
 const store = JSON.parse(localStorage.musinator || '{}');
 const playerName = () => $('player').value.trim() || 'Player';
-const rec = () => ((store[playerName()] ??= {})[mode] ??= { best: 0, level: 0 });
+const rec = () => ((store[playerName()] ??= {})[$('mode').value] ??= { best: 0, level: 0 });
 function save() {
   localStorage.musinator = JSON.stringify(store);
   localStorage.musinatorPlayer = playerName();
@@ -451,6 +461,7 @@ function loop(t) {
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
   if (!levelDone && (spawnIn -= dt) <= 0) { spawn(); spawnIn = spawnEvery(); }
   for (const it of items) { it.x += speed() * dt; it.g.setAttribute('transform', `translate(${it.x} 0)`); }
+  if (place && items[0]) $('ghost').setAttribute('transform', `translate(${items[0].x} 0)`);
   if (items[0] && items[0].x >= FINISH_X) miss();
   requestAnimationFrame(loop);
 }
@@ -474,7 +485,7 @@ function setRunning(on, message) {
 
 // ---------- input ----------
 function answerMidi(m) {
-  if (!running || mode === 'rhythm' || !items[0]) return;
+  if (!running || mode === 'rhythm' || place || !items[0]) return;
   pending = null;
   m === items[0].note.midi ? correct() : wrong(pretty(Object.keys(BASE).find(k => BASE[k] === m % 12) ?? (Object.keys(BASE).find(k => BASE[k] === (m - 1) % 12) + '#')));
 }
@@ -491,7 +502,7 @@ addEventListener('keydown', e => {
 $('noteButtons').onclick = e => e.target.dataset.k && handleKey(e.target.dataset.k);
 
 function handleKey(k) {
-  if (!running || !items[0]) return;
+  if (!running || place || !items[0]) return;
   if (mode === 'rhythm') { const v = {'1':'1','2':'2','3':'3','4':'4','h':'h','5':'h'}[k]; if (v) answerBeat(v); return; }
   const n = items[0].note;
   if (pending) {   // waiting for ♯ / ♭ after the letter
@@ -510,7 +521,50 @@ function handleKey(k) {
 $('beats').onclick = e => e.target.dataset.v && answerBeat(e.target.dataset.v);
 $('play').onclick = () => setRunning(!running);
 $('hints').onchange = () => { document.body.classList.toggle('hints', $('hints').checked); updateTarget(); };
-$('mode').onchange = () => { mode = $('mode').value; startFresh(); };
+$('mode').onchange = () => { [mode] = $('mode').value.split('-'); place = $('mode').value.endsWith('-place'); startFresh(); };
+
+// ---------- place-it mode: a note name slides by, put it on the right line or space ----------
+function nameTagSVG(label) {
+  return `<line x1="0" x2="0" y1="70" y2="240" stroke="#ccc" stroke-width="2" stroke-dasharray="4 6"/>
+    <rect x="-34" y="22" width="68" height="40" rx="12" fill="#fff3d6" stroke="var(--hint)" stroke-width="2"/>
+    <text y="52" text-anchor="middle" font-size="28" font-weight="bold" fill="#222">${label}</text>`;
+}
+function staffStep(e) {   // pointer position -> staff step (line or space), limited to a few ledger lines
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform($('staff').getScreenCTM().inverse());
+  return Math.max(bottom - 7, Math.min(bottom + 14, Math.round((170 - pt.y) / 10) + bottom));
+}
+const stepNote = (step, acc) => parse(LETTERS[step % 7] + acc + Math.floor(step / 7));
+function showGhost(step) {
+  const t = items[0];
+  $('ghost').innerHTML = t ? noteSVG(stepNote(step, t.note.acc)) : '';
+  if (t) $('ghost').setAttribute('transform', `translate(${t.x} 0)`);
+}
+function placeAt(step) {
+  const t = items[0];
+  if (!t) return;
+  const put = stepNote(step, t.note.acc);
+  if (put.letter === t.note.letter) {   // any octave counts
+    t.note = put; t.g.insertAdjacentHTML('beforeend', noteSVG(put)); correct();
+  } else {
+    t.g.insertAdjacentHTML('beforeend', `<g class="wrongGhost">${noteSVG(put)}</g>`);
+    setTimeout(() => t.g.querySelector('.wrongGhost')?.remove(), 600);
+    wrong(`That's ${put.letter}`);
+  }
+}
+// Press, drag to adjust (the faded note shows where it will land), release to place.
+let dragging = false;
+$('staff').addEventListener('pointerdown', e => {
+  if (!place || !running) return;
+  dragging = true; $('staff').setPointerCapture(e.pointerId); showGhost(staffStep(e));
+});
+$('staff').addEventListener('pointermove', e => {
+  if (place && running && (dragging || e.pointerType === 'mouse')) showGhost(staffStep(e));
+});
+$('staff').addEventListener('pointerup', e => {
+  if (!dragging) return;
+  dragging = false; placeAt(staffStep(e));
+  if (e.pointerType !== 'mouse') $('ghost').innerHTML = '';
+});
 $('player').onchange = () => { save(); startFresh(); };
 $('level').onchange = () => { level = +$('level').value; reset(); };
 addEventListener('blur', () => running && setRunning(false));
@@ -520,7 +574,8 @@ save(); level = rec().level; fillLevelSelect(); reset();
 banner(`<h2>🎻 Musinator 🎹</h2>
   Notes slide to the right. Type the note name before they reach the red line!<br>
   <kbd>A</kbd>–<kbd>G</kbd> for notes, then <kbd>#</kbd> for sharp or <kbd>b</kbd> for flat. You can also tap the piano.<br>
-  Counting beats: press <kbd>1</kbd>–<kbd>4</kbd>, or <kbd>H</kbd> for ½.<br><br>
+  Counting beats: press <kbd>1</kbd>–<kbd>4</kbd>, or <kbd>H</kbd> for ½.<br>
+  Place it ✏️: a note name slides by. Tap the right line or space on the staff (drag to adjust).<br><br>
   ✅ +10 points &nbsp; 😬 missed −5 &nbsp; ${HITS_PER_LEVEL} right = next level<br><br>
   Press <b>Start</b> (or space)`, 0);
 </script>

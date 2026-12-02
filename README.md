@@ -60,6 +60,16 @@ Notes and rests slide by. Press **1–4** to say how many beats each one lasts, 
 4. 3/4 time (a whole rest fills the whole bar, so here it's 3 beats)
 5. 2/4 time
 
+## USB / MIDI keyboard 🎹
+
+Plug a keyboard or digital piano into the computer with USB, then click **Connect a USB / MIDI keyboard** on the start screen. After that:
+
+- Play the note on the real keyboard instead of typing it. It has to be the right key in the right octave. If you hit the right note in the wrong octave, it says "too high" or "too low".
+- In ✏️ place mode, play the named note in any octave.
+- Pressing any key starts or continues the game, so the kids don't have to reach for the computer.
+
+The browser asks permission the first time, and next visit it reconnects by itself. It works in Chrome, Edge and Firefox, but not Safari (no Web MIDI there), and it needs the https address.
+
 ## Hints
 
 With **Hints** on, the next note to answer lights up on the piano and on the violin. Turn hints off once the notes are easy.

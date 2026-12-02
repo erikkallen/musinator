@@ -174,6 +174,9 @@
 </div>
 
 <script>
+// MIDI keyboards only work on https pages; the site serves both, so move http visitors over.
+if (location.protocol === 'http:' && location.hostname !== 'localhost') location.replace('https:' + location.href.slice(5));
+
 // ---------- music helpers ----------
 const LETTERS = 'CDEFGAB', BASE = {C:0, D:2, E:4, F:5, G:7, A:9, B:11};
 const pretty = s => s.replace('#', '♯').replace('b', '♭');
@@ -389,11 +392,11 @@ function removeFirst(cls, delay) {
   return it;
 }
 
-function correct() {
+function correct(silent) {   // silent: a real keyboard already made the sound
   const it = items[0];
   score += 10; streak++; hitsInLevel++;
   if (hitsInLevel >= HITS_PER_LEVEL && level < LEVELS[mode].length - 1) levelDone = true;
-  if (it.note) { toneMidi(it.note.midi); showOnInstruments(it.note, 'good'); setTimeout(updateTarget, 400); }
+  if (it.note) { if (!silent) toneMidi(it.note.midi); showOnInstruments(it.note, 'good'); setTimeout(updateTarget, 400); }
   else beep(660, 0.15);
   $('typed').textContent = '✅ ' + it.label;
   removeFirst('hit', 400);
@@ -484,10 +487,45 @@ function setRunning(on, message) {
 }
 
 // ---------- input ----------
-function answerMidi(m) {
-  if (!running || mode === 'rhythm' || place || !items[0]) return;
+const midiName = m => pretty(Object.keys(BASE).find(k => BASE[k] === m % 12) ?? (Object.keys(BASE).find(k => BASE[k] === (m - 1) % 12) + '#'));
+
+// m = MIDI note number, from the on-screen piano or a real keyboard (fromDevice)
+function answerMidi(m, fromDevice) {
+  if (!running || mode === 'rhythm' || !items[0] || (place && !fromDevice)) return;
+  const t = items[0], sameNote = (m - t.note.midi) % 12 === 0;
   pending = null;
-  m === items[0].note.midi ? correct() : wrong(pretty(Object.keys(BASE).find(k => BASE[k] === m % 12) ?? (Object.keys(BASE).find(k => BASE[k] === (m - 1) % 12) + '#')));
+  if (place) {   // play the named note: any octave counts, like tapping the staff
+    if (!sameNote) return wrong(midiName(m));
+    const moved = parse(t.note.name + (t.note.oct + (m - t.note.midi) / 12));
+    if (moved.step >= bottom - 7 && moved.step <= bottom + 14) t.note = moved;   // else keep it on the staff
+    t.g.insertAdjacentHTML('beforeend', noteSVG(t.note));
+    return correct(fromDevice);
+  }
+  if (m === t.note.midi) return correct(fromDevice);
+  wrong(sameNote ? `Right note, but ${m > t.note.midi ? 'too high' : 'too low'}` : midiName(m));
+}
+
+// ---------- USB / MIDI keyboard (Web MIDI: Chrome, Edge, Firefox; not Safari) ----------
+let midiAccess;
+function midiStatus(msg) { $('typed').textContent = msg; if ($('midiBtn')) $('midiBtn').textContent = msg; }
+async function connectMidi() {
+  if (!navigator.requestMIDIAccess) return midiStatus("This browser can't use MIDI keyboards. Try Chrome or Edge.");
+  try { midiAccess ??= await navigator.requestMIDIAccess(); }
+  catch { return midiStatus('MIDI keyboard not allowed. Check the browser permission.'); }
+  localStorage.musinatorMidi = '1';   // next visit: reconnect without asking
+  const hookUp = () => {
+    const names = [];
+    for (const input of midiAccess.inputs.values()) { input.onmidimessage = onMidi; names.push(input.name); }
+    midiStatus(names.length ? `🎹 ${names.join(', ')} connected` : '🎹 No MIDI keyboard found. Plug it in.');
+  };
+  midiAccess.onstatechange = hookUp;   // keyboard plugged in or out later
+  hookUp();
+}
+function onMidi(e) {
+  const [status, note, velocity] = e.data;
+  if ((status & 0xf0) !== 0x90 || velocity === 0) return;   // only "key pressed"
+  if (!running) return setRunning(true);                     // any key starts / continues the game
+  answerMidi(note, true);
 }
 function answerBeat(v) {
   if (!running || mode !== 'rhythm' || !items[0]) return;
@@ -577,7 +615,9 @@ banner(`<h2>🎻 Musinator 🎹</h2>
   Counting beats: press <kbd>1</kbd>–<kbd>4</kbd>, or <kbd>H</kbd> for ½.<br>
   Place it ✏️: a note name slides by. Tap the right line or space on the staff (drag to adjust).<br><br>
   ✅ +10 points &nbsp; 😬 missed −5 &nbsp; ${HITS_PER_LEVEL} right = next level<br><br>
-  Press <b>Start</b> (or space)`, 0);
+  Press <b>Start</b> (or space)<br><br>
+  <button id="midiBtn" onclick="connectMidi()" style="font-size:16px;padding:6px 12px;border-radius:10px;border:2px solid #ccc;background:#fff;cursor:pointer">🎹 Connect a USB / MIDI keyboard</button>`, 0);
+if (localStorage.musinatorMidi) connectMidi();
 </script>
 </body>
 </html>
